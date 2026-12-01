@@ -4,7 +4,7 @@ import * as THREE from 'three';
 const BALL_R = 0.12;      // 공 반지름 (m)
 const BODY_R = 0.45;      // 내 몸 판정 반지름
 const PAD_D = 0.9;        // 눈에서 라켓까지 거리
-const BW = 1.1, BH = 0.55, BD = 0.3; // 벽돌 크기
+let BW = 1.1, BH = 0.55, BD = 0.3; // 벽돌 크기 (방이 크면 buildRoom 에서 키움)
 const HOLE_R = 0.75;
 const MAX_LIVES = 3;
 const COLORS = [0xff6b6b, 0xffa94d, 0xffd43b, 0x69db7c, 0x4dabf7, 0x9775fa, 0xf783ac];
@@ -19,7 +19,7 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x14121f);
-scene.fog = new THREE.Fog(0x14121f, 7, 28);
+scene.fog = new THREE.Fog(0x14121f, 10, 42);
 const camera = new THREE.PerspectiveCamera(72, 1, 0.05, 100);
 scene.add(camera);
 scene.add(new THREE.HemisphereLight(0xd6dcff, 0x40304a, 1.4));
@@ -90,27 +90,29 @@ const regular = (n, R, rot = 0) => Array.from({ length: n }, (_, i) => {
   const a = rot + i * 2 * Math.PI / n; return [R * Math.cos(a), R * Math.sin(a)];
 });
 const LEVELS = [
-  { name: '정육면체 방', poly: rect(3.5, 3.5), h: 7, bricks: 24, holes: 0, speed: 4.2, hard: 0 },
-  { name: '육각 방', poly: regular(6, 3.8, Math.PI / 6), h: 6, bricks: 40, holes: 0, speed: 4.6, hard: 0 },
-  { name: '긴 복도', poly: rect(2.4, 7), h: 5, bricks: 48, holes: 1, speed: 5, hard: 0 },
-  { name: '낮고 넓은 방', poly: regular(8, 6.5, Math.PI / 8), h: 4, bricks: 60, holes: 2, speed: 5.3, hard: 4 },
-  { name: '높은 탑', poly: regular(5, 3.6, -Math.PI / 2), h: 10, bricks: 64, holes: 1, speed: 5.6, hard: 6 },
+  { name: '정육면체 방', poly: rect(5.5, 5.5), h: 9, bricks: 38, holes: 0, speed: 4.0, hard: 0 },
+  { name: '육각 방', poly: regular(6, 6.2, Math.PI / 6), h: 9, bricks: 46, holes: 0, speed: 4.4, hard: 0 },
+  { name: '긴 복도', poly: rect(3.6, 9), h: 7, bricks: 48, holes: 1, speed: 4.8, hard: 0 },
+  { name: '낮고 넓은 방', poly: regular(8, 7.5, Math.PI / 8), h: 6, bricks: 60, holes: 2, speed: 5.1, hard: 4 },
+  { name: '높은 탑', poly: regular(5, 5, -Math.PI / 2), h: 12, bricks: 64, holes: 1, speed: 5.4, hard: 6 },
 ];
 function levelDef(i) {
   if (i < LEVELS.length) return LEVELS[i];
   const sides = [4, 5, 6, 8][Math.floor(Math.random() * 4)];
   const names = { 4: '사각 방', 5: '오각 방', 6: '육각 방', 8: '팔각 방' };
-  const R = rnd(4, 6.5);
+  // 6판부터는 판이 올라갈수록 방이 조금씩 좁아짐 (6.5m → 최소 3.5m)
+  const base = Math.max(3.5, 6.5 - (i - 5) * 0.25);
+  const R = base * rnd(0.9, 1.15);
   return {
-    name: names[sides], poly: sides === 4 ? rect(Math.max(3, R * rnd(.6, 1)), R * rnd(.8, 1.6)) : regular(sides, R, rnd(0, 1)),
-    h: rnd(4.5, 9), bricks: Math.min(55 + 6 * i, 130), holes: 1 + (i % 3),
+    name: names[sides], poly: sides === 4 ? rect(Math.max(3, R * rnd(.7, 1)), R * rnd(.9, 1.5)) : regular(sides, R, rnd(0, 1)),
+    h: rnd(5, 9) * base / 6.5 + 2, bricks: Math.min(55 + 6 * i, 130), holes: 1 + (i % 3),
     speed: Math.min(4.2 + 0.32 * i, 8), hard: Math.min(i * 2, 30),
   };
 }
 
 // ---------- 방 만들기 ----------
 let room = null; // {group, planes, bricks, holes, hh, poly}
-const brickGeo = new THREE.BoxGeometry(BW, BH, BD);
+let brickGeo = new THREE.BoxGeometry(BW, BH, BD);
 const brickMats = COLORS.map(c => new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 0.18, roughness: 0.5 }));
 const hardMat = new THREE.MeshStandardMaterial({ color: 0xc9ccd6, metalness: 0.6, roughness: 0.3, emissive: 0x555a66, emissiveIntensity: 0.3 });
 
@@ -118,7 +120,7 @@ function disposeRoom() {
   if (!room) return;
   scene.remove(room.group);
   room.group.traverse(o => {
-    if (o.geometry && o.geometry !== brickGeo) o.geometry.dispose();
+    if (o.geometry && o.geometry !== partGeo) o.geometry.dispose();
     if (o.material && o.userData.ownMat) { o.material.map?.dispose(); o.material.dispose(); }
   });
 }
@@ -132,6 +134,15 @@ function buildRoom(def) {
   disposeRoom();
   const group = new THREE.Group();
   const hh = def.h / 2, poly = def.poly, n = poly.length;
+  // 방이 넓을수록 벽돌도 크게 (멀리서도 잘 보이고 잘 맞도록)
+  let inr = Infinity;
+  for (let i = 0; i < n; i++) {
+    const a = poly[i], b = poly[(i + 1) % n];
+    inr = Math.min(inr, Math.abs(a[0] * b[1] - a[1] * b[0]) / Math.hypot(b[0] - a[0], b[1] - a[1]));
+  }
+  const bs = Math.min(1.7, Math.max(1, Math.min(inr, hh * 1.4) / 3.3));
+  BW = 1.1 * bs; BH = 0.55 * bs; BD = 0.3 * bs;
+  brickGeo = new THREE.BoxGeometry(BW, BH, BD);
   const planes = [];
   const faces = []; // 벽돌 후보 위치
 
@@ -307,10 +318,32 @@ let needRecenter = true;
 
 addEventListener('deviceorientation', e => { if (e.alpha != null) lastOri = e; });
 
+// 화면이 기기 기준으로 몇 도 돌아가 있는지.
+// 아이폰·아이패드는 window.orientation 이 더 정확해서 먼저 쓰고(안드로이드도 같은 값),
+// 화면 모양(가로/세로)과 안 맞으면 모양을 믿는다. 그래도 어긋나는 기기는 '방향 ↻' 로 90도씩 직접 보정.
+let fixTurn = 0;
+try { fixTurn = (+localStorage.getItem('breakroom-turn') || 0) % 4; } catch (e) {}
 function screenAngle() {
-  const a = screen.orientation ? screen.orientation.angle : (window.orientation || 0);
-  return THREE.MathUtils.degToRad(a || 0);
+  let a = typeof window.orientation === 'number' ? window.orientation
+    : (screen.orientation ? screen.orientation.angle : 0);
+  a = ((Math.round(a / 90) * 90) % 360 + 360) % 360;
+  const land = innerWidth > innerHeight;
+  if (land && (a === 0 || a === 180)) a = 90;
+  if (!land && (a === 90 || a === 270)) a = 0;
+  return THREE.MathUtils.degToRad((a + fixTurn * 90) % 360);
 }
+let lastLand = innerWidth > innerHeight;
+addEventListener('resize', () => {
+  const land = innerWidth > innerHeight;
+  if (land !== lastLand) { lastLand = land; needRecenter = true; }
+});
+$('turnFix').onclick = e => {
+  e.stopPropagation();
+  fixTurn = (fixTurn + 1) % 4;
+  try { localStorage.setItem('breakroom-turn', fixTurn); } catch (err) {}
+  needRecenter = true;
+  hint(fixTurn ? `방향 보정 ${fixTurn * 90}°` : '방향 보정 없음', 1.5);
+};
 function readSensor() {
   const d = THREE.MathUtils.degToRad;
   euler.set(d(lastOri.beta), d(lastOri.alpha), -d(lastOri.gamma), 'YXZ');
@@ -331,6 +364,7 @@ function updateCamera() {
     readSensor();
     camera.quaternion.multiplyQuaternions(offsetQ, sensorQ);
   } else {
+    if (state === 'menu') { yaw += 0.0025; pitch = 0.12; }
     camera.quaternion.setFromEuler(euler.set(pitch, yaw, 0, 'YXZ'));
   }
   camera.updateMatrixWorld();
@@ -358,8 +392,20 @@ addEventListener('keydown', e => { if (e.code === 'Space') tap(); });
 let state = 'menu', levelIdx = 0, lives = MAX_LIVES, score = 0, levelStartScore = 0;
 let cooldown = 0, fallT = 0, bounces = 0, hintTimer = 0;
 const fwd = V(), right = V(), upv = V(), prev = V(), prevFwd = V(0, 0, -1), swing = V();
-let best = 0;
-try { best = +localStorage.getItem('breakroom-best') || 0; } catch (e) {}
+// 기록: 이 기기에 상위 5개 저장 {score, level, date}
+let records = [];
+try { records = JSON.parse(localStorage.getItem('breakroom-records') || '[]'); } catch (e) {}
+const bestRec = () => records[0] || null;
+function recordRun() {
+  if (score <= 0) return -1;
+  const d = new Date();
+  const rec = { score, level: levelIdx + 1, date: `${d.getMonth() + 1}/${d.getDate()}` };
+  records.push(rec);
+  records.sort((a, b) => b.score - a.score);
+  records = records.slice(0, 5);
+  try { localStorage.setItem('breakroom-records', JSON.stringify(records)); } catch (e) {}
+  return records.indexOf(rec);
+}
 
 function hud() {
   $('hLevel').textContent = `${levelIdx + 1}판`;
@@ -387,6 +433,7 @@ function serve() {
 function tap() {
   if (state !== 'serve') return;
   camera.getWorldDirection(fwd);
+  ball.position.copy(fwd).multiplyScalar(PAD_D + 1.1);
   vel.copy(fwd).multiplyScalar(speed);
   state = 'play'; cooldown = 0.3;
   hint('');
@@ -408,11 +455,39 @@ function levelClear() {
 }
 function gameOver() {
   state = 'over';
-  if (score > best) { best = score; try { localStorage.setItem('breakroom-best', best); } catch (e) {} }
-  overlay(`<h2>게임 끝</h2><p>${levelIdx + 1}판까지 왔어요</p><div class="big">${score}점</div><p>최고 기록 ${best}점</p>`, [
+  const rank = recordRun();
+  const top = rank === 0 ? '<div class="new">새 최고 기록!</div>' : (rank > 0 ? `<p>내 기록 ${rank + 1}위</p>` : '');
+  overlay(`<h2>게임 끝</h2><p>${levelIdx + 1}판까지 왔어요</p><div class="big">${score.toLocaleString()}점</div>${top}`, [
     { label: '이 판 다시', primary: true, fn: () => { lives = MAX_LIVES; score = levelStartScore; startLevel(levelIdx); } },
     { label: '처음부터', fn: () => { lives = MAX_LIVES; score = 0; startLevel(0); } },
+    { label: '나가기', fn: home },
+  ], bestRec() ? `최고 기록 ${bestRec().score.toLocaleString()}점 · ${bestRec().level}판` : '');
+}
+
+// 일시정지 / 나가기
+let pausedFrom = null;
+function pause() {
+  if (!['serve', 'play', 'fall'].includes(state)) return;
+  pausedFrom = state; state = 'paused';
+  overlay(`<h2>잠깐 멈춤</h2><p>${levelIdx + 1}판 · ${score.toLocaleString()}점</p>`, [
+    { label: '계속하기', primary: true, fn: resume },
+    { label: '이 판 처음부터', fn: () => { score = levelStartScore; startLevel(levelIdx); } },
+    { label: '그만하고 나가기', fn: () => { const r = recordRun(); home(r === 0 ? '새 최고 기록!' : ''); } },
   ]);
+}
+function resume() {
+  if (state !== 'paused') return;
+  state = pausedFrom; last = performance.now();
+  if (state === 'serve') hint('탭해서 발사', 2);
+}
+$('pauseBtn').onclick = e => { e.stopPropagation(); pause(); };
+document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
+
+function showRecords() {
+  const rows = records.length ? records.map((r, i) =>
+    `<li><span class="rk">${i + 1}</span><span class="sc">${r.score.toLocaleString()}점</span><span class="lv">${r.level}판 · ${r.date}</span></li>`).join('')
+    : '<p>아직 기록이 없어요</p>';
+  overlay(`<h2>내 기록</h2><ol class="recs">${rows}</ol>`, [{ label: '돌아가기', primary: true, fn: () => home() }], '이 기기에만 저장돼요');
 }
 
 function overlay(html, buttons, small = '') {
@@ -441,21 +516,33 @@ async function begin(mode) {
   }
   control = mode; needRecenter = true;
   $('recenter').style.display = 'block';
+  $('pauseBtn').style.display = 'block';
+  $('hud').style.display = 'flex';
+  $('turnFix').style.display = mode === 'sensor' ? 'block' : 'none';
   lives = MAX_LIVES; score = 0;
   startLevel(0);
   if (mode === 'sensor') setTimeout(() => {
-    if (!lastOri) { control = 'drag'; hint('센서가 없어 손가락으로 돌리는 방식으로 바꿨어요', 3); }
+    if (!lastOri) { control = 'drag'; $('turnFix').style.display = 'none'; hint('센서가 없어 손가락으로 돌리는 방식으로 바꿨어요', 3); }
   }, 1200);
 }
 
-overlay(`<h1>깨룸</h1><div class="en">BREAK ROOM</div><p>방 안 사방의 벽돌을 모두 깨세요.</p><p>폰을 공이 오는 쪽으로 겨누면<br>화면 가운데 라켓으로 받아쳐요.</p>`, [
-  { label: '폰 돌려서 하기', primary: true, fn: () => begin('sensor') },
-  { label: '손가락으로 하기', fn: () => begin('drag') },
-], '서서, 주변이 넓은 곳에서 하세요 · v1');
+function home(msg = '') {
+  state = 'menu'; ball.visible = false; hint('');
+  for (const id of ['pauseBtn', 'recenter', 'turnFix', 'hud']) $(id).style.display = 'none';
+  if (!room) buildRoom(levelDef(0));
+  const b = bestRec();
+  const bestLine = b ? `<div class="bestline">최고 기록 <b>${b.score.toLocaleString()}점</b> · ${b.level}판</div>` : '';
+  overlay(`<h1>깨룸</h1><div class="en">BREAK ROOM</div>${msg ? `<div class="new">${msg}</div>` : ''}${bestLine}<p>방 안 사방의 벽돌을 모두 깨세요.</p><p>폰을 공이 오는 쪽으로 겨누면<br>화면 가운데 라켓으로 받아쳐요.</p>`, [
+    { label: '폰 돌려서 하기', primary: true, fn: () => begin('sensor') },
+    { label: '손가락으로 하기', fn: () => begin('drag') },
+    ...(records.length ? [{ label: '내 기록', fn: showRecords }] : []),
+  ], '서서, 주변이 넓은 곳에서 하세요 · v2');
+}
+home();
 
 // 튕긴 뒤 방향을 나 쪽으로 조금 꺾음 (멀리서 오래 돌수록 더 많이)
 // 라켓에 맞은 뒤 튕긴 횟수가 늘수록 더 강하게 → 늦어도 4번 안에 돌아옴
-const STEER = [0.04, 0.18, 0.4, 0.7, 1];
+const STEER = [0.02, 0.1, 0.25, 0.5, 0.8, 1];
 function steer() {
   const k = STEER[Math.min(bounces, STEER.length - 1)];
   bounces++;
@@ -466,7 +553,7 @@ function steer() {
 // 벽돌이 조금 남으면: 쳐 낸 방향과 가장 가까운 남은 벽돌 쪽으로 살짝 휨
 function assist() {
   const alive = room.bricks.filter(b => b.alive);
-  if (alive.length > Math.max(3, room.bricks.length * 0.15)) return;
+  if (alive.length > Math.max(4, room.bricks.length * 0.25)) return;
   const dir = tmp2.copy(vel).normalize();
   let bestB = null, bestDot = 0.3;
   for (const b of alive) {
@@ -475,7 +562,7 @@ function assist() {
   }
   if (!bestB) return;
   tmp.subVectors(bestB.c, ball.position).normalize();
-  vel.normalize().lerp(tmp, 0.45).setLength(speed);
+  vel.normalize().lerp(tmp, 0.6).setLength(speed);
 }
 
 // ---------- 물리 한 단계 ----------
@@ -522,7 +609,7 @@ function step(h) {
   // 벽돌
   for (const b of room.bricks) {
     if (!b.alive) continue;
-    const nrm = brickNormal(b, p, BALL_R + 0.08);
+    const nrm = brickNormal(b, p, BALL_R + 0.14);
     if (!nrm) continue;
     const vn = vel.dot(nrm);
     p.addScaledVector(nrm, 0.02);

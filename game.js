@@ -7,7 +7,21 @@ const PAD_D = 0.9;        // 눈에서 라켓까지 거리
 let BW = 1.1, BH = 0.55, BD = 0.3; // 벽돌 크기 (방이 크면 buildRoom 에서 키움)
 const HOLE_R = 0.75;
 const MAX_LIVES = 3;
-const COLORS = [0xff6b6b, 0xffa94d, 0xffd43b, 0x69db7c, 0x4dabf7, 0x9775fa, 0xf783ac];
+// 벽돌 종류: 색깔마다 점수가 다름. w = 나올 확률 비중 (높은 점수일수록 드묾)
+const KINDS = [
+  { color: 0xff6b6b, css: '#ff6b6b', pts: 10, w: 30 },
+  { color: 0xffa94d, css: '#ffa94d', pts: 20, w: 25 },
+  { color: 0xffd43b, css: '#ffd43b', pts: 30, w: 20 },
+  { color: 0x69db7c, css: '#69db7c', pts: 50, w: 12 },
+  { color: 0x4dabf7, css: '#4dabf7', pts: 70, w: 8 },
+  { color: 0x9775fa, css: '#9775fa', pts: 100, w: 5 },
+];
+const HARD = { color: 0xc9ccd6, css: '#c9ccd6', pts: 150 }; // 두 번 맞혀야 깨지는 은색
+function pickKind() {
+  let r = Math.random() * KINDS.reduce((s, k) => s + k.w, 0);
+  for (const k of KINDS) { if ((r -= k.w) < 0) return k; }
+  return KINDS[0];
+}
 
 const $ = id => document.getElementById(id);
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -90,11 +104,11 @@ const regular = (n, R, rot = 0) => Array.from({ length: n }, (_, i) => {
   const a = rot + i * 2 * Math.PI / n; return [R * Math.cos(a), R * Math.sin(a)];
 });
 const LEVELS = [
-  { name: '정육면체 방', poly: rect(5.5, 5.5), h: 9, bricks: 38, holes: 0, speed: 4.0, hard: 0 },
-  { name: '육각 방', poly: regular(6, 6.2, Math.PI / 6), h: 9, bricks: 46, holes: 0, speed: 4.4, hard: 0 },
-  { name: '긴 복도', poly: rect(3.6, 9), h: 7, bricks: 48, holes: 1, speed: 4.8, hard: 0 },
-  { name: '낮고 넓은 방', poly: regular(8, 7.5, Math.PI / 8), h: 6, bricks: 60, holes: 2, speed: 5.1, hard: 4 },
-  { name: '높은 탑', poly: regular(5, 5, -Math.PI / 2), h: 12, bricks: 64, holes: 1, speed: 5.4, hard: 6 },
+  { name: '정육면체 방', poly: rect(5.5, 5.5), h: 9, bricks: 20, holes: 0, speed: 4.0, hard: 0 },
+  { name: '육각 방', poly: regular(6, 6.2, Math.PI / 6), h: 9, bricks: 26, holes: 0, speed: 4.4, hard: 0 },
+  { name: '긴 복도', poly: rect(3.6, 9), h: 7, bricks: 30, holes: 1, speed: 4.8, hard: 0 },
+  { name: '낮고 넓은 방', poly: regular(8, 7.5, Math.PI / 8), h: 6, bricks: 36, holes: 2, speed: 5.1, hard: 4 },
+  { name: '높은 탑', poly: regular(5, 5, -Math.PI / 2), h: 12, bricks: 40, holes: 1, speed: 5.4, hard: 6 },
 ];
 function levelDef(i) {
   if (i < LEVELS.length) return LEVELS[i];
@@ -105,7 +119,7 @@ function levelDef(i) {
   const R = base * rnd(0.9, 1.15);
   return {
     name: names[sides], poly: sides === 4 ? rect(Math.max(3, R * rnd(.7, 1)), R * rnd(.9, 1.5)) : regular(sides, R, rnd(0, 1)),
-    h: rnd(5, 9) * base / 6.5 + 2, bricks: Math.min(55 + 6 * i, 130), holes: 1 + (i % 3),
+    h: rnd(5, 9) * base / 6.5 + 2, bricks: Math.min(34 + 3 * i, 80), holes: 1 + (i % 3),
     speed: Math.min(4.2 + 0.32 * i, 8), hard: Math.min(i * 2, 30),
   };
 }
@@ -113,8 +127,34 @@ function levelDef(i) {
 // ---------- 방 만들기 ----------
 let room = null; // {group, planes, bricks, holes, hh, poly}
 let brickGeo = new THREE.BoxGeometry(BW, BH, BD);
-const brickMats = COLORS.map(c => new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 0.18, roughness: 0.5 }));
-const hardMat = new THREE.MeshStandardMaterial({ color: 0xc9ccd6, metalness: 0.6, roughness: 0.3, emissive: 0x555a66, emissiveIntensity: 0.3 });
+// 앞면(나를 보는 면)에 점수 숫자를 그린 재질. 종류별로 한 번만 만든다.
+function numTexture(text, css, cracked) {
+  const c = document.createElement('canvas'); c.width = 256; c.height = 128;
+  const g = c.getContext('2d');
+  g.fillStyle = css; g.fillRect(0, 0, 256, 128);
+  g.strokeStyle = 'rgba(0,0,0,.28)'; g.lineWidth = 10; g.strokeRect(5, 5, 246, 118);
+  if (cracked) {
+    g.strokeStyle = 'rgba(40,40,60,.8)'; g.lineWidth = 6;
+    g.beginPath(); g.moveTo(40, 0); g.lineTo(70, 50); g.lineTo(55, 80); g.lineTo(90, 128); g.stroke();
+  }
+  g.font = '800 76px Pretendard, -apple-system, "Apple SD Gothic Neo", sans-serif';
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.lineWidth = 10; g.strokeStyle = 'rgba(30,20,50,.85)'; g.strokeText(text, 128, 68);
+  g.fillStyle = '#fff'; g.fillText(text, 128, 68);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  return t;
+}
+const matCache = new Map();
+function brickMaterials(kind, cracked = false) {
+  const key = kind.pts + (cracked ? 'c' : '');
+  if (!matCache.has(key)) {
+    const metal = kind === HARD ? { metalness: 0.5, roughness: 0.35 } : { roughness: 0.5 };
+    const side = new THREE.MeshStandardMaterial({ color: kind.color, emissive: kind.color, emissiveIntensity: 0.15, ...metal });
+    const front = new THREE.MeshStandardMaterial({ map: numTexture(String(kind.pts), kind.css, cracked), emissive: 0xffffff, emissiveIntensity: 0.12, ...metal });
+    matCache.set(key, [side, side, side, side, front, side]); // 상자 면 순서: +x -x +y -y +z(앞) -z
+  }
+  return matCache.get(key);
+}
 
 function disposeRoom() {
   if (!room) return;
@@ -246,12 +286,12 @@ function buildRoom(def) {
   chosen.forEach((p, i) => {
     const f = faces[p.fi];
     const hard = i < def.hard;
-    const color = Math.floor(Math.random() * COLORS.length);
-    const mesh = new THREE.Mesh(brickGeo, hard ? hardMat : brickMats[color]);
+    const kind = hard ? HARD : pickKind();
+    const mesh = new THREE.Mesh(brickGeo, brickMaterials(kind));
     mesh.position.copy(p.c);
     mesh.quaternion.setFromRotationMatrix(m4.makeBasis(f.u, f.v, f.n));
     group.add(mesh);
-    bricks.push({ mesh, c: p.c, u: f.u, v: f.v, n: f.n, hp: hard ? 2 : 1, color, alive: true });
+    bricks.push({ mesh, c: p.c, u: f.u, v: f.v, n: f.n, hp: hard ? 2 : 1, kind, alive: true });
   });
 
   scene.add(group);
@@ -448,7 +488,7 @@ function loseLife() {
 }
 function levelClear() {
   state = 'clear';
-  const bonus = lives * 50; score += bonus; hud();
+  const bonus = lives * 100; score += bonus; hud();
   [523, 659, 784, 1046].forEach((f, k) => setTimeout(() => tone(f, 0.18, 'triangle', 0.2), k * 110));
   overlay(`<h2>${levelIdx + 1}판 클리어!</h2><p>남은 목숨 보너스 +${bonus}</p><div class="big">${score}점</div>`,
     [{ label: '다음 판', primary: true, fn: () => startLevel(levelIdx + 1) }]);
@@ -536,7 +576,7 @@ function home(msg = '') {
     { label: '폰 돌려서 하기', primary: true, fn: () => begin('sensor') },
     { label: '손가락으로 하기', fn: () => begin('drag') },
     ...(records.length ? [{ label: '내 기록', fn: showRecords }] : []),
-  ], '서서, 주변이 넓은 곳에서 하세요 · v2');
+  ], '서서, 주변이 넓은 곳에서 하세요 · v3');
 }
 home();
 
@@ -552,17 +592,19 @@ function steer() {
 
 // 벽돌이 조금 남으면: 쳐 낸 방향과 가장 가까운 남은 벽돌 쪽으로 살짝 휨
 function assist() {
+  // 조준 도움: 쳐 낸 방향 근처(약 50도 안)의 벽돌 쪽으로 공이 휨.
+  // 벽돌이 조금 남으면 범위를 넓히고 더 강하게 → 마지막 몇 개 찾느라 지루하지 않게
   const alive = room.bricks.filter(b => b.alive);
-  if (alive.length > Math.max(4, room.bricks.length * 0.25)) return;
+  const few = alive.length <= Math.max(4, room.bricks.length * 0.3);
   const dir = tmp2.copy(vel).normalize();
-  let bestB = null, bestDot = 0.3;
+  let bestB = null, bestDot = few ? -0.2 : 0.65;
   for (const b of alive) {
     const d = tmp.subVectors(b.c, ball.position).normalize().dot(dir);
     if (d > bestDot) { bestDot = d; bestB = b; }
   }
   if (!bestB) return;
   tmp.subVectors(bestB.c, ball.position).normalize();
-  vel.normalize().lerp(tmp, 0.6).setLength(speed);
+  vel.normalize().lerp(tmp, few ? 0.9 : 0.55).setLength(speed);
 }
 
 // ---------- 물리 한 단계 ----------
@@ -616,17 +658,31 @@ function step(h) {
     if (vn < 0) { vel.addScaledVector(nrm, -2 * vn); steer(); }
     b.hp--;
     if (b.hp > 0) {
-      b.mesh.material = brickMats[b.color];
-      tone(900, 0.08, 'square', 0.08, panOf(p)); score += 5;
+      b.mesh.material = brickMaterials(b.kind, true);
+      tone(900, 0.08, 'square', 0.08, panOf(p));
     } else {
       b.alive = false; b.mesh.visible = false;
-      burst(b.c, b.mesh.material);
-      tone(rnd(520, 880), 0.12, 'square', 0.1, panOf(p)); score += 10;
+      burst(b.c, b.mesh.material[0]);
+      score += b.kind.pts;
+      popScore(b.c, '+' + b.kind.pts, b.kind.css);
+      tone(440 + Math.min(b.kind.pts, 150) * 4, 0.12, 'square', 0.1, panOf(p));
     }
     hud();
     if (!room.bricks.some(x => x.alive)) { levelClear(); }
     break;
   }
+}
+
+// 깨진 자리에 '+30' 같은 점수가 떠올랐다 사라짐
+function popScore(pos, text, css) {
+  const v = tmp.copy(pos).project(camera);
+  if (v.z > 1 || Math.abs(v.x) > 1 || Math.abs(v.y) > 1) return;   // 화면 밖이면 생략
+  const el = document.createElement('div');
+  el.className = 'pop'; el.textContent = text; el.style.color = css;
+  el.style.left = ((v.x + 1) / 2 * innerWidth) + 'px';
+  el.style.top = ((1 - v.y) / 2 * innerHeight) + 'px';
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 900);
 }
 
 // ---------- 화면 밖 공 화살표 ----------

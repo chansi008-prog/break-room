@@ -6,7 +6,6 @@ const BODY_R = 0.45;      // 내 몸 판정 반지름
 const PAD_D = 0.9;        // 눈에서 라켓까지 거리
 let BW = 1.1, BH = 0.55, BD = 0.3; // 벽돌 크기 (방이 크면 buildRoom 에서 키움)
 const HOLE_R = 0.75;
-const MAX_LIVES = 3;
 // 벽돌 종류: 색깔마다 점수가 다름. w = 나올 확률 비중 (높은 점수일수록 드묾)
 const KINDS = [
   { color: 0xff6b6b, css: '#ff6b6b', pts: 10, w: 30 },
@@ -51,7 +50,7 @@ paddle.add(dot);
 paddle.position.set(0, 0, -PAD_D);
 paddle.renderOrder = 10;
 camera.add(paddle);
-let padHalfW = 0.3, padHalfH = 0.2, padFlash = 0;
+let padHalfW = 0.3, padHalfH = 0.2, basePadW = 0.3, basePadH = 0.2, padFlash = 0;
 
 // ---------- 공 ----------
 const ball = new THREE.Mesh(new THREE.SphereGeometry(BALL_R, 24, 16),
@@ -73,8 +72,9 @@ function resize() {
   camera.updateProjectionMatrix();
   const visH = 2 * PAD_D * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
   const visW = visH * camera.aspect;
-  padHalfW = Math.min(visW * 0.32, 0.42);
-  padHalfH = Math.min(visH * 0.2, padHalfW * 0.72);
+  basePadW = Math.min(visW * 0.32, 0.42);
+  basePadH = Math.min(visH * 0.2, basePadW * 0.72);
+  padHalfW = basePadW; padHalfH = basePadH;
   paddle.scale.set(padHalfW * 2, padHalfH * 2, 1);
 }
 addEventListener('resize', resize);
@@ -103,26 +103,43 @@ const rect = (hx, hz) => [[-hx, -hz], [hx, -hz], [hx, hz], [-hx, hz]];
 const regular = (n, R, rot = 0) => Array.from({ length: n }, (_, i) => {
   const a = rot + i * 2 * Math.PI / n; return [R * Math.cos(a), R * Math.sin(a)];
 });
-const LEVELS = [
-  { name: '정육면체 방', poly: rect(5.5, 5.5), h: 9, bricks: 20, holes: 0, speed: 4.0, hard: 0 },
-  { name: '육각 방', poly: regular(6, 6.2, Math.PI / 6), h: 9, bricks: 26, holes: 0, speed: 4.4, hard: 0 },
-  { name: '긴 복도', poly: rect(3.6, 9), h: 7, bricks: 30, holes: 1, speed: 4.8, hard: 0 },
-  { name: '낮고 넓은 방', poly: regular(8, 7.5, Math.PI / 8), h: 6, bricks: 36, holes: 2, speed: 5.1, hard: 4 },
-  { name: '높은 탑', poly: regular(5, 5, -Math.PI / 2), h: 12, bricks: 40, holes: 1, speed: 5.4, hard: 6 },
+// 방 모양: size = 가운데서 벽까지 거리(m)
+const SHAPES = [
+  { name: '정육면체 방', make: s => ({ poly: rect(s, s), h: s * 1.7 }) },
+  { name: '육각 방', make: s => ({ poly: regular(6, s * 1.12, Math.PI / 6), h: s * 1.6 }) },
+  { name: '긴 복도', make: s => ({ poly: rect(s * 0.75, s * 1.6), h: s * 1.4 }) },
+  { name: '팔각 방', make: s => ({ poly: regular(8, s * 1.06, Math.PI / 8), h: s * 1.3 }) },
+  { name: '오각 탑', make: s => ({ poly: regular(5, s * 1.2, -Math.PI / 2), h: s * 2.2 }) },
 ];
-function levelDef(i) {
-  if (i < LEVELS.length) return LEVELS[i];
-  const sides = [4, 5, 6, 8][Math.floor(Math.random() * 4)];
-  const names = { 4: '사각 방', 5: '오각 방', 6: '육각 방', 8: '팔각 방' };
-  // 6판부터는 판이 올라갈수록 방이 조금씩 좁아짐 (6.5m → 최소 3.5m)
-  const base = Math.max(3.5, 6.5 - (i - 5) * 0.25);
-  const R = base * rnd(0.9, 1.15);
+// 3분 도전: 방을 깰수록 조금씩 좁아지고, 벽돌이 늘고, 공이 빨라짐
+function timedDef(i) {
+  const shape = SHAPES[i % SHAPES.length];
+  const size = Math.max(3.4, 4.6 - i * 0.15);
   return {
-    name: names[sides], poly: sides === 4 ? rect(Math.max(3, R * rnd(.7, 1)), R * rnd(.9, 1.5)) : regular(sides, R, rnd(0, 1)),
-    h: rnd(5, 9) * base / 6.5 + 2, bricks: Math.min(34 + 3 * i, 80), holes: 1 + (i % 3),
-    speed: Math.min(4.2 + 0.32 * i, 8), hard: Math.min(i * 2, 30),
+    name: shape.name, ...shape.make(size),
+    bricks: Math.min(12 + i * 3, 36), holes: i >= 4 ? 2 : (i >= 2 ? 1 : 0),
+    speed: Math.min(4.2 + i * 0.2, 6), hard: i >= 3 ? i - 1 : 0,
   };
 }
+// 연습 모드: 고른 설정 그대로 (모양만 바뀜)
+const PRACTICE = {
+  size: { '작게': 3, '보통': 4.5, '크게': 6 },
+  bricks: { '10': 10, '20': 20, '30': 30, '40': 40 },
+  speed: { '느리게': 3.2, '보통': 4.2, '빠르게': 5.5 },
+  items: { '켜기': true, '끄기': false },
+};
+let cfg = { size: '보통', bricks: '20', speed: '보통', items: '켜기' };
+try { cfg = { ...cfg, ...JSON.parse(localStorage.getItem('breakroom-practice') || '{}') }; } catch (e) {}
+function practiceDef(i) {
+  const shape = SHAPES[i % SHAPES.length];
+  return {
+    name: shape.name, ...shape.make(PRACTICE.size[cfg.size]),
+    bricks: PRACTICE.bricks[cfg.bricks], holes: 0, speed: PRACTICE.speed[cfg.speed], hard: 0,
+  };
+}
+let mode = 'timed'; // 'timed' | 'practice'
+const levelDef = i => mode === 'practice' ? practiceDef(i) : timedDef(i);
+const itemsOn = () => mode === 'timed' || PRACTICE.items[cfg.items];
 
 // ---------- 방 만들기 ----------
 let room = null; // {group, planes, bricks, holes, hh, poly}
@@ -429,29 +446,41 @@ canvas.addEventListener('pointerup', () => {
 addEventListener('keydown', e => { if (e.code === 'Space') tap(); });
 
 // ---------- 게임 상태 ----------
-let state = 'menu', levelIdx = 0, lives = MAX_LIVES, score = 0, levelStartScore = 0;
-let cooldown = 0, fallT = 0, bounces = 0, hintTimer = 0;
+const GAME_TIME = 180;           // 3분 도전 시간(초)
+const MISS_PENALTY = 5;          // 놓치면 줄어드는 시간(초)
+const CLEAR_BONUS = 300;         // 방 하나 다 깨면 보너스
+let state = 'menu', levelIdx = 0, score = 0, levelStartScore = 0;
+let timeLeft = GAME_TIME, roomsCleared = 0, missCount = 0;
+let cooldown = 0, fallT = 0, bounces = 0, hintTimer = 0, serveT = 0, clearT = 0, lastTick = 0;
 const fwd = V(), right = V(), upv = V(), prev = V(), prevFwd = V(0, 0, -1), swing = V();
-// 기록: 이 기기에 상위 5개 저장 {score, level, date}
+const playing = () => ['serve', 'play', 'fall'].includes(state);
+
+let ctrlPref = 'sensor';
+try { ctrlPref = localStorage.getItem('breakroom-ctrl') || 'sensor'; } catch (e) {}
+
+// 기록: 3분 도전만, 이 기기에 상위 5개 {score, rooms, date}
 let records = [];
-try { records = JSON.parse(localStorage.getItem('breakroom-records') || '[]'); } catch (e) {}
+try { records = JSON.parse(localStorage.getItem('breakroom-rec3') || '[]'); } catch (e) {}
 const bestRec = () => records[0] || null;
 function recordRun() {
-  if (score <= 0) return -1;
+  if (mode !== 'timed' || score <= 0) return -1;
   const d = new Date();
-  const rec = { score, level: levelIdx + 1, date: `${d.getMonth() + 1}/${d.getDate()}` };
+  const rec = { score, rooms: roomsCleared, date: `${d.getMonth() + 1}/${d.getDate()}` };
   records.push(rec);
   records.sort((a, b) => b.score - a.score);
   records = records.slice(0, 5);
-  try { localStorage.setItem('breakroom-records', JSON.stringify(records)); } catch (e) {}
+  try { localStorage.setItem('breakroom-rec3', JSON.stringify(records)); } catch (e) {}
   return records.indexOf(rec);
 }
 
+const fmtTime = s => { s = Math.max(0, Math.ceil(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 function hud() {
-  $('hLevel').textContent = `${levelIdx + 1}판`;
+  $('hLevel').textContent = mode === 'practice' ? '연습' : `방 ${levelIdx + 1}`;
   $('hBricks').textContent = `벽돌 ${room ? room.bricks.filter(b => b.alive).length : 0}`;
-  $('hLives').textContent = '♥'.repeat(Math.max(lives, 0)) + '♡'.repeat(Math.max(MAX_LIVES - lives, 0));
-  $('hScore').textContent = `${score}점`;
+  $('hTime').style.display = mode === 'timed' ? '' : 'none';
+  $('hTime').textContent = fmtTime(timeLeft);
+  $('hTime').classList.toggle('warn', timeLeft <= 30);
+  $('hScore').textContent = `${score.toLocaleString()}점`;
 }
 function hint(text, sec = 0) {
   $('hint').textContent = text; $('hint').classList.toggle('show', !!text); hintTimer = sec;
@@ -462,58 +491,66 @@ function startLevel(i) {
   const def = levelDef(i);
   buildRoom(def);
   speed = def.speed;
+  clearBalloons(); fx.bomb = false; balloonT = rnd(4, 7);
   serve();
   hud();
-  hint(`${i + 1}판 · ${def.name} · 탭해서 발사`);
+  hint(i === 0 && mode === 'timed' ? '3분 동안 최대한 많이! · 탭해서 발사' : `${def.name} · 탭해서 발사`, 0);
 }
 function serve() {
-  state = 'serve'; cooldown = 0; bounces = 0;
+  state = 'serve'; cooldown = 0; bounces = 0; serveT = 0;
   ball.visible = true;
 }
 function tap() {
   if (state !== 'serve') return;
   camera.getWorldDirection(fwd);
   ball.position.copy(fwd).multiplyScalar(PAD_D + 1.1);
-  vel.copy(fwd).multiplyScalar(speed);
+  vel.copy(fwd).multiplyScalar(curSpeed());
   state = 'play'; cooldown = 0.3;
   hint('');
   tone(330, 0.1, 'triangle', 0.25);
 }
-function loseLife() {
-  lives--; hud();
+function miss() {
+  missCount++;
   tone(400, 0.5, 'sawtooth', 0.15, 0, 90); buzz([60, 40, 60]);
-  if (lives <= 0) return gameOver();
-  serve();
-  hint(`목숨 ${lives}개 남음 · 탭해서 발사`);
+  fx.bomb = false;
+  if (mode === 'timed') {
+    timeLeft = Math.max(0, timeLeft - MISS_PENALTY);
+    popCenter(`-${MISS_PENALTY}초`, '#ff6b81');
+    if (timeLeft <= 0) { hud(); return timeUp(); }
+  }
+  serve(); hud();
+  hint('놓쳤어요 · 탭해서 발사', 2);
 }
 function levelClear() {
-  state = 'clear';
-  const bonus = lives * 100; score += bonus; hud();
+  state = 'clear'; clearT = 1.6; roomsCleared++;
+  const bonus = mode === 'timed' ? CLEAR_BONUS : 0;
+  score += bonus; hud();
+  ball.visible = false; clearBalloons();
   [523, 659, 784, 1046].forEach((f, k) => setTimeout(() => tone(f, 0.18, 'triangle', 0.2), k * 110));
-  overlay(`<h2>${levelIdx + 1}판 클리어!</h2><p>남은 목숨 보너스 +${bonus}</p><div class="big">${score}점</div>`,
-    [{ label: '다음 판', primary: true, fn: () => startLevel(levelIdx + 1) }]);
+  popCenter(bonus ? `방 클리어! +${bonus}` : '방 클리어!', '#ffd43b');
 }
-function gameOver() {
-  state = 'over';
+function timeUp() {
+  state = 'over'; ball.visible = false; clearBalloons();
+  [784, 659, 523, 392].forEach((f, k) => setTimeout(() => tone(f, 0.2, 'triangle', 0.2), k * 130));
   const rank = recordRun();
   const top = rank === 0 ? '<div class="new">새 최고 기록!</div>' : (rank > 0 ? `<p>내 기록 ${rank + 1}위</p>` : '');
-  overlay(`<h2>게임 끝</h2><p>${levelIdx + 1}판까지 왔어요</p><div class="big">${score.toLocaleString()}점</div>${top}`, [
-    { label: '이 판 다시', primary: true, fn: () => { lives = MAX_LIVES; score = levelStartScore; startLevel(levelIdx); } },
-    { label: '처음부터', fn: () => { lives = MAX_LIVES; score = 0; startLevel(0); } },
-    { label: '나가기', fn: home },
-  ], bestRec() ? `최고 기록 ${bestRec().score.toLocaleString()}점 · ${bestRec().level}판` : '');
+  overlay(`<h2>시간 끝!</h2><p>방 ${roomsCleared}개 클리어</p><div class="big">${score.toLocaleString()}점</div>${top}`, [
+    { label: '다시 도전', primary: true, fn: () => begin('timed') },
+    { label: '나가기', fn: () => home() },
+  ], bestRec() ? `최고 기록 ${bestRec().score.toLocaleString()}점` : '');
 }
 
 // 일시정지 / 나가기
 let pausedFrom = null;
 function pause() {
-  if (!['serve', 'play', 'fall'].includes(state)) return;
+  if (!playing() && state !== 'clear') return;
   pausedFrom = state; state = 'paused';
-  overlay(`<h2>잠깐 멈춤</h2><p>${levelIdx + 1}판 · ${score.toLocaleString()}점</p>`, [
-    { label: '계속하기', primary: true, fn: resume },
-    { label: '이 판 처음부터', fn: () => { score = levelStartScore; startLevel(levelIdx); } },
-    { label: '그만하고 나가기', fn: () => { const r = recordRun(); home(r === 0 ? '새 최고 기록!' : ''); } },
-  ]);
+  const btns = [{ label: '계속하기', primary: true, fn: resume }];
+  if (mode === 'practice') btns.push({ label: '설정 바꾸기', fn: practiceMenu });
+  btns.push({ label: '처음부터 다시', fn: () => begin(mode) });
+  btns.push({ label: '나가기', fn: () => home() });
+  overlay(`<h2>잠깐 멈춤</h2><p>${mode === 'timed' ? `남은 시간 ${fmtTime(timeLeft)} · ` : '연습 · '}${score.toLocaleString()}점</p>`,
+    btns, mode === 'timed' ? '중간에 나가면 기록은 남지 않아요' : '');
 }
 function resume() {
   if (state !== 'paused') return;
@@ -525,9 +562,9 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) pause
 
 function showRecords() {
   const rows = records.length ? records.map((r, i) =>
-    `<li><span class="rk">${i + 1}</span><span class="sc">${r.score.toLocaleString()}점</span><span class="lv">${r.level}판 · ${r.date}</span></li>`).join('')
+    `<li><span class="rk">${i + 1}</span><span class="sc">${r.score.toLocaleString()}점</span><span class="lv">방 ${r.rooms}개 · ${r.date}</span></li>`).join('')
     : '<p>아직 기록이 없어요</p>';
-  overlay(`<h2>내 기록</h2><ol class="recs">${rows}</ol>`, [{ label: '돌아가기', primary: true, fn: () => home() }], '이 기기에만 저장돼요');
+  overlay(`<h2>내 기록</h2><p>3분 도전</p><ol class="recs">${rows}</ol>`, [{ label: '돌아가기', primary: true, fn: () => home() }], '이 기기에만 저장돼요');
 }
 
 function overlay(html, buttons, small = '') {
@@ -540,57 +577,257 @@ function overlay(html, buttons, small = '') {
     el.onclick = () => { $('overlay').classList.remove('show'); b.fn(); };
     box.appendChild(el);
   }
+  // 선택 버튼 줄 (.seg): 누르면 바로 저장
+  card.querySelectorAll('.seg').forEach(seg => seg.querySelectorAll('button').forEach(btn => {
+    btn.onclick = () => {
+      seg.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === btn));
+      const k = seg.dataset.key, v = btn.dataset.v;
+      if (k === 'ctrl') { ctrlPref = v; try { localStorage.setItem('breakroom-ctrl', v); } catch (e) {} }
+      else { cfg[k] = v; try { localStorage.setItem('breakroom-practice', JSON.stringify(cfg)); } catch (e) {} }
+    };
+  }));
   $('overlay').classList.add('show');
 }
+const segRow = (label, key, opts, cur) =>
+  `<div class="row"><span>${label}</span><div class="seg" data-key="${key}">${opts.map(([v, t]) =>
+    `<button type="button" data-v="${v}" class="${v === cur ? 'on' : ''}">${t}</button>`).join('')}</div></div>`;
 
-async function begin(mode) {
+async function begin(m) {
+  mode = m;
   try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); actx.resume(); } catch (e) {}
+  startMusic();
   try { navigator.wakeLock && navigator.wakeLock.request('screen').catch(() => {}); } catch (e) {}
-  if (mode === 'sensor') {
+  let c = ctrlPref;
+  if (c === 'sensor') {
     try {
       if (typeof DeviceOrientationEvent !== 'undefined' && DeviceOrientationEvent.requestPermission) {
         const r = await DeviceOrientationEvent.requestPermission();
-        if (r !== 'granted') mode = 'drag';
+        if (r !== 'granted') c = 'drag';
       }
-    } catch (e) { mode = 'drag'; }
+    } catch (e) { c = 'drag'; }
   }
-  control = mode; needRecenter = true;
-  $('recenter').style.display = 'block';
-  $('pauseBtn').style.display = 'block';
+  control = c; needRecenter = true;
+  for (const id of ['recenter', 'pauseBtn', 'musicBtn']) $(id).style.display = 'block';
   $('hud').style.display = 'flex';
-  $('turnFix').style.display = mode === 'sensor' ? 'block' : 'none';
-  lives = MAX_LIVES; score = 0;
+  $('turnFix').style.display = c === 'sensor' ? 'block' : 'none';
+  score = 0; timeLeft = GAME_TIME; roomsCleared = 0; missCount = 0;
+  fx.x2 = fx.big = fx.slow = 0; fx.bomb = false;
   startLevel(0);
-  if (mode === 'sensor') setTimeout(() => {
+  if (c === 'sensor') setTimeout(() => {
     if (!lastOri) { control = 'drag'; $('turnFix').style.display = 'none'; hint('센서가 없어 손가락으로 돌리는 방식으로 바꿨어요', 3); }
   }, 1200);
 }
 
 function home(msg = '') {
-  state = 'menu'; ball.visible = false; hint('');
-  for (const id of ['pauseBtn', 'recenter', 'turnFix', 'hud']) $(id).style.display = 'none';
+  state = 'menu'; ball.visible = false; hint(''); clearBalloons();
+  for (const id of ['pauseBtn', 'recenter', 'turnFix', 'hud', 'musicBtn']) $(id).style.display = 'none';
+  $('fx').innerHTML = '';
   if (!room) buildRoom(levelDef(0));
   const b = bestRec();
-  const bestLine = b ? `<div class="bestline">최고 기록 <b>${b.score.toLocaleString()}점</b> · ${b.level}판</div>` : '';
-  overlay(`<h1>깨룸</h1><div class="en">BREAK ROOM</div>${msg ? `<div class="new">${msg}</div>` : ''}${bestLine}<p>방 안 사방의 벽돌을 모두 깨세요.</p><p>폰을 공이 오는 쪽으로 겨누면<br>화면 가운데 라켓으로 받아쳐요.</p>`, [
-    { label: '폰 돌려서 하기', primary: true, fn: () => begin('sensor') },
-    { label: '손가락으로 하기', fn: () => begin('drag') },
+  const bestLine = b ? `<div class="bestline">최고 기록 <b>${b.score.toLocaleString()}점</b> · 방 ${b.rooms}개</div>` : '';
+  overlay(`<h1>깨룸</h1><div class="en">BREAK ROOM</div>${msg ? `<div class="new">${msg}</div>` : ''}${bestLine}`
+    + `<p>3분 동안 사방의 벽돌을 최대한 많이 깨세요.<br>폰을 공 쪽으로 겨누면 화면 가운데 라켓으로 받아쳐요.</p>`
+    + segRow('조작', 'ctrl', [['sensor', '폰 돌리기'], ['drag', '손가락']], ctrlPref), [
+    { label: '3분 도전', primary: true, fn: () => begin('timed') },
+    { label: '연습 모드', fn: practiceMenu },
     ...(records.length ? [{ label: '내 기록', fn: showRecords }] : []),
-  ], '서서, 주변이 넓은 곳에서 하세요 · v3');
+  ], '서서, 주변이 넓은 곳에서 하세요 · v4');
 }
-home();
+function practiceMenu() {
+  state = state === 'paused' ? 'menu' : state;
+  overlay(`<h2>연습 모드</h2><p>시간 제한 없이 마음대로 맞춰 보세요</p>`
+    + segRow('방 크기', 'size', Object.keys(PRACTICE.size).map(k => [k, k]), cfg.size)
+    + segRow('벽돌 수', 'bricks', Object.keys(PRACTICE.bricks).map(k => [k, k]), cfg.bricks)
+    + segRow('공 속도', 'speed', Object.keys(PRACTICE.speed).map(k => [k, k]), cfg.speed)
+    + segRow('아이템', 'items', Object.keys(PRACTICE.items).map(k => [k, k]), cfg.items), [
+    { label: '연습 시작', primary: true, fn: () => begin('practice') },
+    { label: '돌아가기', fn: () => home() },
+  ]);
+}
 
-// 튕긴 뒤 방향을 나 쪽으로 조금 꺾음 (멀리서 오래 돌수록 더 많이)
-// 라켓에 맞은 뒤 튕긴 횟수가 늘수록 더 강하게 → 늦어도 4번 안에 돌아옴
+// ---------- 배경음악 (파일 없이 직접 합성) ----------
+let musicOn = true;
+try { musicOn = localStorage.getItem('breakroom-music') !== 'off'; } catch (e) {}
+const music = { gain: null, next: 0, step: 0, timer: null, noise: null };
+const NOTE = n => 440 * Math.pow(2, (n - 69) / 12);
+const PROG = [[57, 60, 64], [53, 57, 60], [48, 52, 55], [55, 59, 62]]; // Am F C G
+const musicTempo = () => (mode === 'timed' && timeLeft <= 30) ? 150 : 118; // 마지막 30초는 빠르게
+function startMusic() {
+  if (!actx || music.timer) return;
+  music.gain = actx.createGain(); music.gain.gain.value = 0; music.gain.connect(actx.destination);
+  const len = Math.floor(actx.sampleRate * 0.1), buf = actx.createBuffer(1, len, actx.sampleRate);
+  const d = buf.getChannelData(0); for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+  music.noise = buf; music.next = actx.currentTime + 0.1; music.step = 0;
+  music.timer = setInterval(scheduleMusic, 25);
+}
+function voice(type, freq, t, dur, vol) {
+  const o = actx.createOscillator(), g = actx.createGain();
+  o.type = type; o.frequency.setValueAtTime(freq, t);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  o.connect(g); g.connect(music.gain); o.start(t); o.stop(t + dur + 0.02);
+  return o;
+}
+function scheduleMusic() {
+  const on = musicOn && (playing() || state === 'clear');
+  music.gain.gain.setTargetAtTime(on ? 0.32 : 0, actx.currentTime, 0.15);
+  const spb = 60 / musicTempo() / 4; // 16분음표
+  while (music.next < actx.currentTime + 0.12) {
+    const t = music.next, s = music.step % 16, ch = PROG[Math.floor(music.step / 16) % 4];
+    if (on) {
+      if (s % 4 === 0) voice('sine', 120, t, 0.18, 0.9).frequency.exponentialRampToValueAtTime(40, t + 0.15); // 쿵
+      if (s % 4 === 2) { // 칙
+        const n = actx.createBufferSource(), g = actx.createGain(), f = actx.createBiquadFilter();
+        n.buffer = music.noise; f.type = 'highpass'; f.frequency.value = 7000;
+        g.gain.setValueAtTime(0.22, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
+        n.connect(f); f.connect(g); g.connect(music.gain); n.start(t); n.stop(t + 0.06);
+      }
+      if (s % 2 === 0) voice('triangle', NOTE(ch[0] - 12), t, spb * 1.8, 0.4);      // 베이스
+      if (s % 2 === 1) voice('square', NOTE(ch[[0, 1, 2, 1][(s >> 1) % 4]] + 12), t, spb * 0.9, 0.05); // 반짝이는 분산화음
+    }
+    music.next += spb; music.step++;
+  }
+}
+const musicIcon = () => { $('musicBtn').textContent = musicOn ? '♪' : '♪̸'; $('musicBtn').classList.toggle('off', !musicOn); };
+$('musicBtn').onclick = e => {
+  e.stopPropagation(); musicOn = !musicOn; musicIcon();
+  try { localStorage.setItem('breakroom-music', musicOn ? 'on' : 'off'); } catch (err) {}
+};
+musicIcon();
+
+// ---------- 아이템 풍선 ----------
+const ITEMS = [
+  { id: 'x2', label: '×2', desc: '점수 2배!', color: '#f06595', dur: 10 },
+  { id: 'time', label: '+10초', desc: '+10초!', color: '#40c057', timedOnly: true },
+  { id: 'big', label: '큰 라켓', desc: '라켓 크게!', color: '#15aabf', dur: 10 },
+  { id: 'bomb', label: '폭탄', desc: '다음 벽돌 펑!', color: '#fd7e14' },
+  { id: 'slow', label: '느린 공', desc: '공 느리게!', color: '#7950f2', dur: 8 },
+];
+const fx = { x2: 0, big: 0, slow: 0, bomb: false };
+const balloons = [];
+let balloonT = 6;
+const BALLOON_R = 0.5;
+const balloonGeo = new THREE.SphereGeometry(BALLOON_R, 24, 18);
+const curSpeed = () => speed * (fx.slow > 0 ? 0.65 : 1);
+function labelSprite(text, color) {
+  const c = document.createElement('canvas'); c.width = 256; c.height = 112;
+  const g = c.getContext('2d');
+  g.fillStyle = color; g.beginPath();
+  if (g.roundRect) g.roundRect(8, 8, 240, 96, 40); else g.rect(8, 8, 240, 96);
+  g.fill();
+  g.font = '800 58px Pretendard, -apple-system, "Apple SD Gothic Neo", sans-serif';
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff'; g.fillText(text, 128, 60);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthWrite: false }));
+  s.scale.set(1.1, 0.48, 1);
+  return s;
+}
+function spawnBalloon() {
+  const list = ITEMS.filter(it => !(it.timedOnly && mode !== 'timed'));
+  const it = list[Math.floor(Math.random() * list.length)];
+  for (let tries = 0; tries < 60; tries++) {
+    const p = V(rnd(-8, 8), rnd(-room.hh + 1.3, room.hh - 1.3), rnd(-8, 8));
+    if (p.length() < 3.2 || !insidePoly(room.planes, p.x, p.z, 1.3)) continue;
+    const g = new THREE.Group();
+    const body = new THREE.Mesh(balloonGeo, new THREE.MeshStandardMaterial({ color: it.color, emissive: it.color, emissiveIntensity: 0.3, transparent: true, opacity: 0.9, roughness: 0.25 }));
+    const spr = labelSprite(it.label, it.color); spr.position.y = 0.88;
+    const str = new THREE.Line(new THREE.BufferGeometry().setFromPoints([V(0, -BALLOON_R, 0), V(0.05, -BALLOON_R - 0.5, 0)]),
+      new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.6 }));
+    g.add(body, spr, str); g.position.copy(p); scene.add(g);
+    balloons.push({ g, body, spr, str, it, base: p, vel: V(rnd(-.35, .35), 0, rnd(-.35, .35)), life: 15, t: rnd(0, 6) });
+    tone(660, 0.12, 'sine', 0.12, panOf(p)); tone(990, 0.12, 'sine', 0.08, panOf(p));
+    return;
+  }
+}
+function removeBalloon(i) {
+  const b = balloons[i];
+  scene.remove(b.g);
+  b.body.material.dispose(); b.spr.material.map.dispose(); b.spr.material.dispose();
+  b.str.geometry.dispose(); b.str.material.dispose();
+  balloons.splice(i, 1);
+}
+function clearBalloons() { while (balloons.length) removeBalloon(0); }
+function updateBalloons(dt) {
+  if (state === 'play' && itemsOn()) {
+    balloonT -= dt;
+    if (balloonT <= 0) { if (balloons.length < 2) spawnBalloon(); balloonT = rnd(9, 13); }
+  }
+  for (let i = balloons.length - 1; i >= 0; i--) {
+    const b = balloons[i];
+    b.t += dt;
+    if (playing()) {
+      b.life -= dt;
+      b.base.addScaledVector(b.vel, dt);
+      if (!insidePoly(room.planes, b.base.x, b.base.z, 1.2)) { b.vel.negate(); b.base.addScaledVector(b.vel, dt * 2); }
+      if (Math.hypot(b.base.x, b.base.z) < 2.8) { b.vel.set(b.base.x, 0, b.base.z).setLength(0.35); }
+    }
+    b.g.position.set(b.base.x, b.base.y + Math.sin(b.t * 1.8) * 0.25, b.base.z);
+    b.body.material.opacity = b.life < 3 ? (Math.sin(b.t * 14) > 0 ? 0.9 : 0.25) : 0.9;
+    if (b.life <= 0) removeBalloon(i);
+  }
+}
+function hitBalloons(p) {
+  for (let i = balloons.length - 1; i >= 0; i--) {
+    if (balloons[i].g.position.distanceTo(p) < BALLOON_R + BALL_R + 0.08) popBalloon(i);
+  }
+}
+function popBalloon(i) {
+  const b = balloons[i], it = b.it, pos = b.g.position.clone();
+  burst(pos, new THREE.MeshBasicMaterial({ color: it.color }));
+  popScore(pos, it.desc, it.color);
+  tone(880, 0.15, 'triangle', 0.25, panOf(pos)); setTimeout(() => tone(1320, 0.2, 'triangle', 0.2), 90);
+  buzz(30);
+  if (it.id === 'time') { timeLeft += 10; hud(); }
+  else if (it.id === 'bomb') fx.bomb = true;
+  else { fx[it.id] = it.dur; if (it.id === 'slow' && state === 'play') vel.setLength(curSpeed()); }
+  removeBalloon(i);
+}
+const FX_LABEL = { x2: ['×2', '#f06595'], big: ['큰 라켓', '#15aabf'], slow: ['느린 공', '#7950f2'] };
+let fxHtml = '';
+function updateFx(dt) {
+  if (playing()) for (const k of ['x2', 'big', 'slow']) if (fx[k] > 0) {
+    fx[k] -= dt;
+    if (fx[k] <= 0) { fx[k] = 0; if (k === 'slow' && state === 'play') vel.setLength(curSpeed()); }
+  }
+  const big = fx.big > 0 ? 1.6 : 1;
+  padHalfW = basePadW * big; padHalfH = basePadH * big;
+  paddle.scale.set(padHalfW * 2, padHalfH * 2, 1);
+  ball.material.emissive.setHex(fx.bomb ? 0xff2200 : 0xffa400);
+  ball.material.emissiveIntensity = fx.bomb ? 0.9 : 0.35;
+  let h = Object.keys(FX_LABEL).filter(k => fx[k] > 0)
+    .map(k => `<span style="background:${FX_LABEL[k][1]}">${FX_LABEL[k][0]} ${Math.ceil(fx[k])}</span>`).join('');
+  if (fx.bomb) h += '<span style="background:#fd7e14">폭탄 준비</span>';
+  if (h !== fxHtml) { fxHtml = h; $('fx').innerHTML = h; }
+}
+function breakBrick(b) {
+  b.alive = false; b.mesh.visible = false;
+  burst(b.c, b.mesh.material[0]);
+  const pts = b.kind.pts * (fx.x2 > 0 ? 2 : 1);
+  score += pts;
+  popScore(b.c, '+' + pts, fx.x2 > 0 ? '#f06595' : b.kind.css);
+}
+function explode(center) {
+  fx.bomb = false;
+  tone(90, 0.5, 'sawtooth', 0.3, 0, 40); buzz([40, 30, 80]);
+  for (const o of room.bricks) if (o.alive && o.c.distanceTo(center) < 3) breakBrick(o);
+}
+function popCenter(text, color) {
+  const el = document.createElement('div');
+  el.className = 'pop big'; el.textContent = text; el.style.color = color;
+  el.style.left = '50%'; el.style.top = '38%';
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 1200);
+}
+
+// 튕긴 뒤 방향을 나 쪽으로 조금 꺾음.
+// 라켓에 맞은 뒤 튕긴 횟수가 늘수록 더 강하게 → 몇 번 안에 꼭 돌아옴
 const STEER = [0.02, 0.1, 0.25, 0.5, 0.8, 1];
 function steer() {
   const k = STEER[Math.min(bounces, STEER.length - 1)];
   bounces++;
   tmp.set(rnd(-.25, .25), rnd(-.2, .2), rnd(-.25, .25)).sub(ball.position).normalize();
-  vel.normalize().lerp(tmp, k).setLength(speed);
+  vel.normalize().lerp(tmp, k).setLength(curSpeed());
 }
 
-// 벽돌이 조금 남으면: 쳐 낸 방향과 가장 가까운 남은 벽돌 쪽으로 살짝 휨
 function assist() {
   // 조준 도움: 쳐 낸 방향 근처(약 50도 안)의 벽돌 쪽으로 공이 휨.
   // 벽돌이 조금 남으면 범위를 넓히고 더 강하게 → 마지막 몇 개 찾느라 지루하지 않게
@@ -604,7 +841,7 @@ function assist() {
   }
   if (!bestB) return;
   tmp.subVectors(bestB.c, ball.position).normalize();
-  vel.normalize().lerp(tmp, few ? 0.9 : 0.55).setLength(speed);
+  vel.normalize().lerp(tmp, few ? 0.9 : 0.55).setLength(curSpeed());
 }
 
 // ---------- 물리 한 단계 ----------
@@ -620,8 +857,8 @@ function step(h) {
       const x = p.dot(right), y = p.dot(upv);
       if (Math.abs(x) < padHalfW + BALL_R * 1.5 && Math.abs(y) < padHalfH + BALL_R * 1.5) {
         const ox = Math.max(-1, Math.min(1, x / padHalfW)), oy = Math.max(-1, Math.min(1, y / padHalfH));
-        speed = Math.min(speed * 1.02, levelDef(levelIdx).speed * 1.5);
-        vel.copy(fwd).addScaledVector(right, ox * 0.6).addScaledVector(upv, oy * 0.6).addScaledVector(swing, 0.3).setLength(speed);
+        speed = Math.min(speed * 1.02, room.def.speed * 1.4);
+        vel.copy(fwd).addScaledVector(right, ox * 0.6).addScaledVector(upv, oy * 0.6).addScaledVector(swing, 0.3).setLength(curSpeed());
         p.copy(fwd).multiplyScalar(PAD_D + BALL_R + 0.02).addScaledVector(right, x).addScaledVector(upv, y);
         assist();
         cooldown = 0.3; padFlash = 1; bounces = 0;
@@ -632,7 +869,10 @@ function step(h) {
   }
 
   // 놓침 (내 몸에 닿음)
-  if (p.length() < BODY_R) { state = 'dead'; ball.visible = false; loseLife(); return; }
+  if (p.length() < BODY_R) { state = 'dead'; ball.visible = false; miss(); return; }
+
+  // 아이템 풍선 (공은 그대로 지나감)
+  if (balloons.length) hitBalloons(p);
 
   // 벽/바닥/천장
   for (const pl of room.planes) {
@@ -657,14 +897,13 @@ function step(h) {
     p.addScaledVector(nrm, 0.02);
     if (vn < 0) { vel.addScaledVector(nrm, -2 * vn); steer(); }
     b.hp--;
-    if (b.hp > 0) {
+    if (fx.bomb) {
+      explode(b.c);
+    } else if (b.hp > 0) {
       b.mesh.material = brickMaterials(b.kind, true);
       tone(900, 0.08, 'square', 0.08, panOf(p));
     } else {
-      b.alive = false; b.mesh.visible = false;
-      burst(b.c, b.mesh.material[0]);
-      score += b.kind.pts;
-      popScore(b.c, '+' + b.kind.pts, b.kind.css);
+      breakBrick(b);
       tone(440 + Math.min(b.kind.pts, 150) * 4, 0.12, 'square', 0.1, panOf(p));
     }
     hud();
@@ -726,16 +965,32 @@ function update(dt) {
   right.set(1, 0, 0).applyQuaternion(camera.quaternion);
   upv.set(0, 1, 0).applyQuaternion(camera.quaternion);
 
+  // 3분 타이머 (마지막 10초는 똑딱)
+  if (mode === 'timed' && playing()) {
+    const before = Math.ceil(timeLeft);
+    timeLeft -= dt;
+    const now = Math.ceil(timeLeft);
+    if (now !== before) { hud(); if (now <= 10 && now > 0) tone(1000, 0.05, 'square', 0.08); }
+    if (timeLeft <= 0) { timeLeft = 0; hud(); timeUp(); return; }
+  }
+
   if (state === 'serve') {
     ball.position.copy(fwd).multiplyScalar(PAD_D + 1.1);
+    serveT += dt;
+    if (mode === 'timed' && serveT > 4) tap();   // 4초 지나면 자동 발사
   } else if (state === 'play') {
     cooldown -= dt;
     const n = 6;
     for (let i = 0; i < n && state === 'play'; i++) step(dt / n);
   } else if (state === 'fall') {
     vel.y -= 9.8 * dt; ball.position.addScaledVector(vel, dt);
-    fallT -= dt; if (fallT <= 0) { state = 'dead'; ball.visible = false; loseLife(); }
+    fallT -= dt; if (fallT <= 0) { state = 'dead'; ball.visible = false; miss(); }
+  } else if (state === 'clear') {
+    clearT -= dt; if (clearT <= 0) startLevel(levelIdx + 1);
   }
+
+  updateFx(dt);
+  if (room) updateBalloons(dt);
 
   // 그림자
   if (room && ball.visible && state !== 'fall') {
@@ -761,14 +1016,17 @@ function update(dt) {
 
   if (hintTimer > 0) { hintTimer -= dt; if (hintTimer <= 0) hint(''); }
 }
+home();
 requestAnimationFrame(frame);
 
-// 디버그용
-window.__game = { get state() { return state; }, get room() { return room; }, ball, vel, camera, startLevel, tap,
-  setLook(y, p) { yaw = y; pitch = p; }, resetLives() { lives = MAX_LIVES; },
-  // 시험용: 렌더링 없이 sec초 진행 (aim(공 위치) → 매 프레임 시선 설정)
-  sim(sec, aim) { const ev = { hits: 0, miss: 0 }; const l0 = lives;
-    for (let t = 0; t < sec && state !== 'clear' && state !== 'over'; t += 1 / 60) {
+// 디버그·시험용
+window.__game = { get state() { return state; }, get room() { return room; }, get score() { return score; },
+  get timeLeft() { return timeLeft; }, get rooms() { return roomsCleared; }, get balloons() { return balloons; }, fx,
+  ball, vel, camera, startLevel, tap, begin, setMode(m) { mode = m; }, cfg,
+  setLook(y, p) { yaw = y; pitch = p; },
+  // 렌더링 없이 sec초 진행 (aim(공 위치) → 매 프레임 시선 설정)
+  sim(sec, aim) { const ev = { hits: 0 }; const m0 = missCount;
+    for (let t = 0; t < sec && state !== 'over' && state !== 'paused'; t += 1 / 60) {
       if (aim) aim(ball.position); if (state === 'serve') tap();
       const c = cooldown; update(1 / 60); if (cooldown > c + 0.1) ev.hits++; }
-    ev.miss = l0 - lives; ev.alive = room.bricks.filter(b => b.alive).length; ev.state = state; return ev; } };
+    ev.miss = missCount - m0; ev.alive = room.bricks.filter(b => b.alive).length; ev.state = state; return ev; } };

@@ -359,7 +359,7 @@ let state = 'menu', levelIdx = 0, lives = MAX_LIVES, score = 0, levelStartScore 
 let cooldown = 0, fallT = 0, bounces = 0, hintTimer = 0;
 const fwd = V(), right = V(), upv = V(), prev = V(), prevFwd = V(0, 0, -1), swing = V();
 let best = 0;
-try { best = +localStorage.getItem('brickroom-best') || 0; } catch (e) {}
+try { best = +localStorage.getItem('breakroom-best') || 0; } catch (e) {}
 
 function hud() {
   $('hLevel').textContent = `${levelIdx + 1}판`;
@@ -408,7 +408,7 @@ function levelClear() {
 }
 function gameOver() {
   state = 'over';
-  if (score > best) { best = score; try { localStorage.setItem('brickroom-best', best); } catch (e) {} }
+  if (score > best) { best = score; try { localStorage.setItem('breakroom-best', best); } catch (e) {} }
   overlay(`<h2>게임 끝</h2><p>${levelIdx + 1}판까지 왔어요</p><div class="big">${score}점</div><p>최고 기록 ${best}점</p>`, [
     { label: '이 판 다시', primary: true, fn: () => { lives = MAX_LIVES; score = levelStartScore; startLevel(levelIdx); } },
     { label: '처음부터', fn: () => { lives = MAX_LIVES; score = 0; startLevel(0); } },
@@ -448,7 +448,7 @@ async function begin(mode) {
   }, 1200);
 }
 
-overlay(`<h1>벽돌방</h1><p>방 안 사방의 벽돌을 모두 깨세요.</p><p>폰을 공이 오는 쪽으로 겨누면<br>화면 가운데 라켓으로 받아쳐요.</p>`, [
+overlay(`<h1>깨룸</h1><div class="en">BREAK ROOM</div><p>방 안 사방의 벽돌을 모두 깨세요.</p><p>폰을 공이 오는 쪽으로 겨누면<br>화면 가운데 라켓으로 받아쳐요.</p>`, [
   { label: '폰 돌려서 하기', primary: true, fn: () => begin('sensor') },
   { label: '손가락으로 하기', fn: () => begin('drag') },
 ], '서서, 주변이 넓은 곳에서 하세요 · v1');

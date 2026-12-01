@@ -1,6 +1,6 @@
 {
-  "name": "벽돌방",
-  "short_name": "벽돌방",
+  "name": "깨룸 Break Room",
+  "short_name": "깨룸",
   "start_url": "./",
   "scope": "./",
   "display": "fullscreen",

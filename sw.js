@@ -1,5 +1,5 @@
-// 벽돌방 서비스 워커: 게임 파일을 저장해 인터넷 없이도 열리게 한다. 새 버전이 있으면 먼저 받는다.
-const VERSION = "brickroom-v1";
+// 깨룸 서비스 워커: 게임 파일을 저장해 인터넷 없이도 열리게 한다. 새 버전이 있으면 먼저 받는다.
+const VERSION = "breakroom-v1";
 const CORE = ["./", "index.html", "game.js", "style.css", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/icon-touch.png"];
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(CORE.map(u => new Request(u, { cache: "reload" })))).then(() => self.skipWaiting()));

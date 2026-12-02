@@ -52,3 +52,23 @@ html,body{height:100%;overflow:hidden;background:#14121f;color:#fff;font-family:
 .card .seg button{flex:1;padding:9px 2px;font-size:13px;white-space:nowrap;border-radius:9px;background:transparent;color:#cfcae6}
 .card .seg button.on{background:#ffd43b;color:#2b2200}
 .card .small{font-size:12px;color:#8f89ad;margin-top:12px}
+/* 랭킹 */
+.card input{font:inherit;font-size:16px;flex:1;min-width:0;border:1px solid rgba(255,255,255,.2);border-radius:12px;background:#14121f;color:#fff;padding:11px 12px;user-select:text;-webkit-user-select:text;touch-action:manipulation}
+.nameRow{display:flex;gap:8px;margin:8px 0 4px}
+.card .nameRow button{padding:11px 16px;background:#ffd43b;color:#2b2200;font-size:15px}
+.rk-note{font-size:14px!important;color:#8f89ad!important;margin:10px 0 4px!important}
+.rk-mine{display:flex;gap:6px;margin:10px 0 2px}
+.rk-mine div{flex:1;background:rgba(255,255,255,.06);border-radius:12px;padding:8px 4px;display:flex;flex-direction:column;gap:2px}
+.rk-mine span{font-size:12px;color:#8f89ad}
+.rk-mine b{font-size:18px;color:#ffd43b}
+.rk-list{max-height:min(46vh,330px);overflow-y:auto;touch-action:pan-y;-webkit-overflow-scrolling:touch;margin-top:4px}
+.rk-list .recs{margin:0}
+.recs .nm{flex:1;font-weight:700;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rk-list .recs .sc{flex:none;font-size:16px}
+.rk-list .recs .lv{width:40px;text-align:right}
+.recs li.me{background:rgba(255,212,59,.14);border-radius:10px}
+.rk-name{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:10px;font-size:14px;color:#cfcae6}
+.rk-name>span b{color:#fff}
+.card .rk-name>button{padding:7px 12px;font-size:13px}
+.card .rk-name .nameRow{flex:1;margin:0}
+.card{max-height:calc(100dvh - 24px);overflow-y:auto;touch-action:pan-y}

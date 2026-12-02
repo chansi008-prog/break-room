@@ -534,10 +534,83 @@ function timeUp() {
   [784, 659, 523, 392].forEach((f, k) => setTimeout(() => tone(f, 0.2, 'triangle', 0.2), k * 130));
   const rank = recordRun();
   const top = rank === 0 ? '<div class="new">새 최고 기록!</div>' : (rank > 0 ? `<p>내 기록 ${rank + 1}위</p>` : '');
-  overlay(`<h2>시간 끝!</h2><p>방 ${roomsCleared}개 클리어</p><div class="big">${score.toLocaleString()}점</div>${top}`, [
+  const run = { score, rooms: roomsCleared };
+  overlay(`<h2>시간 끝!</h2><p>방 ${roomsCleared}개 클리어</p><div class="big">${score.toLocaleString()}점</div>${top}<div id="rankBox"></div>`, [
     { label: '다시 도전', primary: true, fn: () => begin('timed') },
+    { label: '🏆 랭킹 보기', fn: () => showRanking('d') },
     { label: '나가기', fn: () => home() },
   ], bestRec() ? `최고 기록 ${bestRec().score.toLocaleString()}점` : '');
+  if (run.score > 0) rankResult(run);
+}
+
+// ---------- 온라인 랭킹 ----------
+let myName = '';
+try { myName = localStorage.getItem('breakroom-name') || ''; } catch (e) {}
+const rankMod = () => import('./rank.js');
+const esc = t => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const cleanName = t => t.replace(/[\u0000-\u001f]/g, '').trim().slice(0, 12);
+const PERIOD = { d: '오늘', w: '이번 주', all: '전체' };
+const nameForm = (btn) => `<div class="nameRow"><input id="nameIn" maxlength="12" placeholder="랭킹에 쓸 이름" value="${esc(myName)}" autocomplete="off"><button type="button" id="nameOk">${btn}</button></div>`;
+function bindName(after) {
+  const inp = $('nameIn'), ok = $('nameOk');
+  if (!inp) return;
+  const go = () => {
+    const n = cleanName(inp.value);
+    if (!n) { inp.focus(); return; }
+    myName = n; try { localStorage.setItem('breakroom-name', n); } catch (e) {}
+    inp.blur(); after(n);
+  };
+  ok.onclick = go;
+  inp.onkeydown = e => { if (e.key === 'Enter') go(); };
+}
+function rankResult(run) {
+  const box = $('rankBox');
+  if (!box) return;
+  if (!myName) {
+    box.innerHTML = `<p class="rk-note">이름을 정하면 전체 랭킹에 올라가요</p>` + nameForm('올리기');
+    bindName(() => rankResult(run));
+    return;
+  }
+  box.innerHTML = `<p class="rk-note">랭킹에 올리는 중…</p>`;
+  rankMod().then(m => m.submit(myName, run.score, run.rooms)).then(r => {
+    if (!$('rankBox')) return;
+    const cell = k => `<div><span>${PERIOD[k]}</span><b>${r[k] ? r[k] + '위' : '100위 밖'}</b></div>`;
+    $('rankBox').innerHTML = `<div class="rk-mine">${cell('d')}${cell('w')}${cell('all')}</div>`;
+  }).catch(() => {
+    if ($('rankBox')) $('rankBox').innerHTML = `<p class="rk-note">인터넷 연결이 없어 랭킹에 못 올렸어요</p>`;
+  });
+}
+let rankPeriod = 'd';
+function showRanking(period = rankPeriod) {
+  rankPeriod = period;
+  toMenu();
+  overlay(`<h2>🏆 랭킹</h2><p>3분 도전 · 게임하는 모든 사람</p>`
+    + segRow('', 'rk', [['d', '오늘'], ['w', '이번 주'], ['all', '전체']], period)
+    + `<div id="rkList" class="rk-list"><p class="rk-note">불러오는 중…</p></div>`
+    + `<div id="rankBox" class="rk-name">${myName ? `<span>내 이름 <b>${esc(myName)}</b></span><button type="button" id="nameEdit">바꾸기</button>` : ''}</div>`, [
+    { label: '돌아가기', primary: true, fn: () => home() },
+    ...(records.length ? [{ label: '내 기록 (이 기기)', fn: showRecords }] : []),
+  ], '하루는 밤 12시, 주는 월요일에 새로 시작해요');
+  const edit = $('nameEdit');
+  if (edit) edit.onclick = () => {
+    $('rankBox').innerHTML = nameForm('저장');
+    $('nameIn').focus();
+    bindName(n => rankMod().then(m => m.rename(n)).catch(() => {}).then(() => { if (rankPeriod === period) showRanking(period); }));
+  };
+  rankMod().then(m => m.board(period)).then(({ list, me }) => {
+    const box = $('rkList');
+    if (!box || rankPeriod !== period) return;
+    if (!list.length) { box.innerHTML = `<p class="rk-note">아직 아무도 없어요. 첫 번째 주인공이 되어 보세요!</p>`; return; }
+    let prev = null, rk = 0;
+    box.innerHTML = '<ol class="recs">' + list.map((e, i) => {
+      if (e.s !== prev) { rk = i + 1; prev = e.s; }
+      return `<li class="${e.uid === me ? 'me' : ''}"><span class="rk">${rk}</span><span class="nm">${esc(e.n)}</span><span class="sc">${e.s.toLocaleString()}</span><span class="lv">방 ${e.r}</span></li>`;
+    }).join('') + '</ol>';
+    const mine = box.querySelector('.me');
+    if (mine) mine.scrollIntoView({ block: 'nearest' });
+  }).catch(() => {
+    if ($('rkList') && rankPeriod === period) $('rkList').innerHTML = `<p class="rk-note">인터넷에 연결되면 볼 수 있어요</p>`;
+  });
 }
 
 // 일시정지 / 나가기
@@ -561,10 +634,11 @@ $('pauseBtn').onclick = e => { e.stopPropagation(); pause(); };
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
 
 function showRecords() {
+  toMenu();
   const rows = records.length ? records.map((r, i) =>
     `<li><span class="rk">${i + 1}</span><span class="sc">${r.score.toLocaleString()}점</span><span class="lv">방 ${r.rooms}개 · ${r.date}</span></li>`).join('')
     : '<p>아직 기록이 없어요</p>';
-  overlay(`<h2>내 기록</h2><p>3분 도전</p><ol class="recs">${rows}</ol>`, [{ label: '돌아가기', primary: true, fn: () => home() }], '이 기기에만 저장돼요');
+  overlay(`<h2>내 기록</h2><p>3분 도전</p><ol class="recs">${rows}</ol>`, [{ label: '🏆 랭킹', primary: true, fn: () => showRanking() }, { label: '처음 화면', fn: () => home() }], '이 기기에만 저장돼요');
 }
 
 function overlay(html, buttons, small = '') {
@@ -582,6 +656,7 @@ function overlay(html, buttons, small = '') {
     btn.onclick = () => {
       seg.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === btn));
       const k = seg.dataset.key, v = btn.dataset.v;
+      if (k === 'rk') return showRanking(v);
       if (k === 'ctrl') { ctrlPref = v; try { localStorage.setItem('breakroom-ctrl', v); } catch (e) {} }
       else { cfg[k] = v; try { localStorage.setItem('breakroom-practice', JSON.stringify(cfg)); } catch (e) {} }
     };
@@ -589,7 +664,7 @@ function overlay(html, buttons, small = '') {
   $('overlay').classList.add('show');
 }
 const segRow = (label, key, opts, cur) =>
-  `<div class="row"><span>${label}</span><div class="seg" data-key="${key}">${opts.map(([v, t]) =>
+  `<div class="row">${label ? `<span>${label}</span>` : ''}<div class="seg" data-key="${key}">${opts.map(([v, t]) =>
     `<button type="button" data-v="${v}" class="${v === cur ? 'on' : ''}">${t}</button>`).join('')}</div></div>`;
 
 async function begin(m) {
@@ -618,10 +693,13 @@ async function begin(m) {
   }, 1200);
 }
 
-function home(msg = '') {
+function toMenu() {
   state = 'menu'; ball.visible = false; hint(''); clearBalloons();
   for (const id of ['pauseBtn', 'recenter', 'turnFix', 'hud', 'musicBtn']) $(id).style.display = 'none';
   $('fx').innerHTML = '';
+}
+function home(msg = '') {
+  toMenu();
   if (!room) buildRoom(levelDef(0));
   const b = bestRec();
   const bestLine = b ? `<div class="bestline">최고 기록 <b>${b.score.toLocaleString()}점</b> · 방 ${b.rooms}개</div>` : '';
@@ -630,8 +708,8 @@ function home(msg = '') {
     + segRow('조작', 'ctrl', [['sensor', '폰 돌리기'], ['drag', '손가락']], ctrlPref), [
     { label: '3분 도전', primary: true, fn: () => begin('timed') },
     { label: '연습 모드', fn: practiceMenu },
-    ...(records.length ? [{ label: '내 기록', fn: showRecords }] : []),
-  ], '서서, 주변이 넓은 곳에서 하세요 · v4.1');
+    { label: '🏆 랭킹', fn: () => showRanking() },
+  ], '서서, 주변이 넓은 곳에서 하세요 · v5');
 }
 function practiceMenu() {
   state = state === 'paused' ? 'menu' : state;

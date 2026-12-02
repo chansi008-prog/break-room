@@ -625,13 +625,13 @@ function home(msg = '') {
   if (!room) buildRoom(levelDef(0));
   const b = bestRec();
   const bestLine = b ? `<div class="bestline">최고 기록 <b>${b.score.toLocaleString()}점</b> · 방 ${b.rooms}개</div>` : '';
-  overlay(`<h1>깨룸</h1><div class="en">BREAK ROOM</div>${msg ? `<div class="new">${msg}</div>` : ''}${bestLine}`
+  overlay(`<h1>깨방</h1><div class="en">BREAK ROOM</div>${msg ? `<div class="new">${msg}</div>` : ''}${bestLine}`
     + `<p>3분 동안 사방의 벽돌을 최대한 많이 깨세요.<br>폰을 공 쪽으로 겨누면 화면 가운데 라켓으로 받아쳐요.</p>`
     + segRow('조작', 'ctrl', [['sensor', '폰 돌리기'], ['drag', '손가락']], ctrlPref), [
     { label: '3분 도전', primary: true, fn: () => begin('timed') },
     { label: '연습 모드', fn: practiceMenu },
     ...(records.length ? [{ label: '내 기록', fn: showRecords }] : []),
-  ], '서서, 주변이 넓은 곳에서 하세요 · v4');
+  ], '서서, 주변이 넓은 곳에서 하세요 · v4.1');
 }
 function practiceMenu() {
   state = state === 'paused' ? 'menu' : state;

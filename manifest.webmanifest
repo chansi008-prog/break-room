@@ -1,6 +1,6 @@
 {
-  "name": "깨룸 Break Room",
-  "short_name": "깨룸",
+  "name": "깨방 Break Room",
+  "short_name": "깨방",
   "start_url": "./",
   "scope": "./",
   "display": "fullscreen",

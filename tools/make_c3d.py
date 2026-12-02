@@ -150,7 +150,7 @@ for i, (k, im) in enumerate(icons.items()):
     sd.text((x, 440), k, font=font(36, 6), fill=(40,40,40))
     sd.rounded_rectangle([x, 500, x+380, 720], radius=24, fill=(30, 34, 48))
     small = finish(im).resize((120,120), Image.LANCZOS); sheet.paste(small, (x+40, 530), small)
-    sd.text((x+100, 685), '깨룸', font=font(22,4), fill=(255,255,255), anchor='mm')
+    sd.text((x+100, 685), '깨방', font=font(22,4), fill=(255,255,255), anchor='mm')
     tiny = finish(im).resize((60,60), Image.LANCZOS); sheet.paste(tiny, (x+230, 560), tiny)
     sd.text((x+260, 640), '실제 크기', font=font(18,2), fill=(180,180,190), anchor='mm')
 sheet.save(f'{OUT}/sheet_c3d.png')
